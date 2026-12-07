@@ -1,0 +1,19 @@
+{
+  "name": "catchtheball-appium-tests",
+  "version": "1.0.0",
+  "private": true,
+  "description": "WebdriverIO and Appium smoke tests for the Catch the Ball Android WebView game.",
+  "scripts": {
+    "test": "wdio run ./wdio.conf.js"
+  },
+  "devDependencies": {
+    "@wdio/appium-service": "^9.0.0",
+    "@wdio/cli": "^9.0.0",
+    "@wdio/junit-reporter": "^9.0.0",
+    "@wdio/local-runner": "^9.0.0",
+    "@wdio/mocha-framework": "^9.0.0",
+    "@wdio/spec-reporter": "^9.0.0",
+    "appium": "^2.0.0",
+    "webdriverio": "^9.0.0"
+  }
+}

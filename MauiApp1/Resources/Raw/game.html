@@ -4,18 +4,21 @@
     <meta charset="UTF-8">
     <title>Catch the Ball</title>
     <style>
+        /* 画布所在页面铺满 WebView，并隐藏不必要的滚动条。 */
         body {
             margin: 0;
             overflow: hidden;
             background: #222;
         }
 
+        /* 游戏使用固定 400×600 的逻辑画布，由 WebView 自动缩放显示。 */
         canvas {
             display: block;
             margin: auto;
             background: #333;
         }
 
+        /* 左右按钮固定在页面底部。该布局可能遮挡画布底部，需在 UI 用例中观察。 */
         #controls {
             position: fixed;
             bottom: 20px;
@@ -23,6 +26,7 @@
             text-align: center;
         }
 
+        /* 加大按钮尺寸，便于手工操作和 Appium 点击。 */
         button {
             font-size: 20px;
             padding: 15px 30px;
@@ -33,28 +37,56 @@
 <body>
     <canvas id="gameCanvas" width="400" height="600"></canvas>
     <div id="controls">
-        <button onclick="moveLeft()">⬅️ Left</button>
-        <button onclick="moveRight()">➡️ Right</button>
+        <!-- id 是自动化测试定位控件用的；onclick 仍然调用原有游戏函数。 -->
+        <button id="btnLeft" onclick="moveLeft()">⬅️ Left</button>
+        <button id="btnRight" onclick="moveRight()">➡️ Right</button>
     </div>
 
     <script>
+        // 获取画布及其 2D 绘图上下文。
         const canvas = document.getElementById("gameCanvas");
         const ctx = canvas.getContext("2d");
 
+        // 小球初始位置在画布上方，每帧向下移动 3 个逻辑像素。
         let ball = { x: 200, y: 50, radius: 15, dy: 3 };
+
+        // 球拍初始位于画布底部中央，尺寸为 100×15。
         let paddle = { x: 150, y: 550, width: 100, height: 15 };
+
+        // 当前得分：接住加 1，漏接归零。
         let score = 0;
 
+        // 只读状态快照：Appium 切换到 WebView 后通过 executeScript 调用。
+        // 该函数只返回当前值，不修改 Score、小球或球拍，避免测试改变游戏行为。
+        window.__catchTheBallState = function () {
+            return {
+                score: score,
+                ballX: ball.x,
+                ballY: ball.y,
+                ballRadius: ball.radius,
+                ballDy: ball.dy,
+                paddleX: paddle.x,
+                paddleY: paddle.y,
+                paddleWidth: paddle.width,
+                paddleHeight: paddle.height,
+                canvasWidth: canvas.width,
+                canvasHeight: canvas.height
+            };
+        };
+
+        // 左移 30 个逻辑像素；到达画布左边缘后钳制为 0。
         function moveLeft() {
             paddle.x -= 30;
             if (paddle.x < 0) paddle.x = 0;
         }
 
+        // 右移 30 个逻辑像素；球拍右边缘不能超过画布宽度 400。
         function moveRight() {
             paddle.x += 30;
             if (paddle.x + paddle.width > canvas.width) paddle.x = canvas.width - paddle.width;
         }
 
+        // 绘制红色小球。
         function drawBall() {
             ctx.beginPath();
             ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
@@ -63,33 +95,37 @@
             ctx.closePath();
         }
 
+        // 绘制蓝色球拍。
         function drawPaddle() {
             ctx.fillStyle = "blue";
             ctx.fillRect(paddle.x, paddle.y, paddle.width, paddle.height);
         }
 
+        // 绘制左上角的 Score 文本。
         function drawScore() {
             ctx.fillStyle = "white";
             ctx.font = "20px Arial";
             ctx.fillText("Score: " + score, 10, 20);
         }
 
+        // 游戏主循环：移动小球、判断碰撞/漏接、重绘，然后请求下一帧。
         function update() {
             ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-            // Ball movement
+            // 小球按 dy 持续下落。
             ball.y += ball.dy;
 
-            // Collision
+            // 接球判定：球到达球拍高度，且球的横坐标位于球拍范围内。
             if (ball.y + ball.radius >= paddle.y &&
                 ball.x >= paddle.x &&
                 ball.x <= paddle.x + paddle.width) {
+                // 接住后加 1 分，小球回到顶部并随机换一个横向位置。
                 score++;
                 ball.y = 50;
                 ball.x = Math.random() * (canvas.width - ball.radius * 2) + ball.radius;
             }
 
-            // Reset if missed
+            // 漏接判定：小球完全越过画布底部后，分数归零并重新发球。
             if (ball.y > canvas.height) {
                 score = 0;
                 ball.y = 50;
@@ -100,9 +136,11 @@
             drawPaddle();
             drawScore();
 
+            // 在浏览器下一次重绘前再次调用 update，形成连续动画。
             requestAnimationFrame(update);
         }
 
+        // 页面加载后立即启动游戏循环。
         update();
     </script>
 </body>

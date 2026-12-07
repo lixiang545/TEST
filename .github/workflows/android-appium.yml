@@ -1,0 +1,136 @@
+name: Android Appium Tests
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-appium-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+
+      - name: Install MAUI Android workload
+        run: dotnet workload install maui-android
+
+      - name: Restore
+        run: dotnet restore MauiApp1/MauiApp1.csproj
+
+      - name: Build Debug APK
+        run: >
+          dotnet build MauiApp1/MauiApp1.csproj
+          --configuration Debug
+          --framework net10.0-android
+          --no-restore
+          -p:AndroidPackageFormat=apk
+          -p:AndroidSdkDirectory="$ANDROID_SDK_ROOT"
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: catchtheball-debug-apk
+          path: MauiApp1/bin/Debug/net10.0-android/*-Signed.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  appium:
+    name: Appium UI Regression
+    runs-on: ubuntu-latest
+    needs: build
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download Debug APK
+        uses: actions/download-artifact@v4
+        with:
+          name: catchtheball-debug-apk
+          path: apk
+
+      - name: Install Appium test dependencies
+        working-directory: appium-tests
+        run: npm install
+
+      - name: Install UiAutomator2 driver
+        working-directory: appium-tests
+        run: npx appium driver install uiautomator2
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run Appium tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: |
+            set -euo pipefail
+            APK_PATH="$(find "$GITHUB_WORKSPACE/apk" -type f -name '*-Signed.apk' -print -quit)"
+            if [ -z "$APK_PATH" ]; then
+              echo "Could not find the signed Debug APK artifact."
+              exit 1
+            fi
+            echo "Installing $APK_PATH"
+            adb install -r "$APK_PATH"
+            cd appium-tests
+            mkdir -p artifacts/logs
+            set +e
+            APK_PATH="$APK_PATH" ANDROID_PLATFORM_VERSION="15" npm test
+            TEST_STATUS=$?
+            adb logcat -d > artifacts/logs/logcat.txt || true
+            exit $TEST_STATUS
+
+      - name: Upload Appium artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: appium-artifacts
+          path: appium-tests/artifacts/**
+          if-no-files-found: warn
+          retention-days: 7
